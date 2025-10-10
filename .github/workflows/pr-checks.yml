@@ -1,0 +1,165 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate PR
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 1
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'pnpm'
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v3
+      with:
+        version: latest
+
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+
+    - name: Check formatting
+      run: pnpm exec prettier --check .
+
+    - name: Run linter
+      run: pnpm run lint
+
+    - name: Type check
+      run: pnpm exec tsc --noEmit
+
+    - name: Run tests
+      run: pnpm run test -- --coverage --watchAll=false
+
+    - name: Build project
+      run: pnpm run build
+
+    - name: Upload coverage reports
+      uses: codecov/codecov-action@v4
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        fail_ci_if_error: false
+
+  security:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Run Trivy vulnerability scanner
+      uses: aquasecurity/trivy-action@master
+      with:
+        scan-type: 'fs'
+        scan-ref: '.'
+        format: 'sarif'
+        output: 'trivy-results.sarif'
+
+    - name: Upload Trivy scan results
+      uses: github/codeql-action/upload-sarif@v3
+      if: always()
+      with:
+        sarif_file: 'trivy-results.sarif'
+
+  docker-check:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Docker buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build Docker image (no push)
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        platforms: linux/amd64
+        push: false
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+        tags: pr-check-${{ github.sha }}
+
+  pr-validation:
+    name: PR Validation
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Validate PR title
+      run: |
+        TITLE="${{ github.event.pull_request.title }}"
+        if [[ ! "$TITLE" =~ ^(feat|fix|docs|style|refactor|test|chore|perf|ci|build|revert)(\(.+\))?: ]]; then
+          echo "❌ PR title must follow conventional commit format: 'type(scope): description'"
+          echo "Valid types: feat, fix, docs, style, refactor, test, chore, perf, ci, build, revert"
+          exit 1
+        fi
+        echo "✅ PR title follows conventional commit format"
+
+    - name: Check PR size
+      run: |
+        CHANGED_FILES=$(git diff --name-only HEAD~1 | wc -l)
+        CHANGED_LINES=$(git diff --stat HEAD~1 | tail -1 | awk '{print $4+$6}')
+        echo "Changed files: $CHANGED_FILES"
+        echo "Changed lines: $CHANGED_LINES"
+
+        if [ "$CHANGED_FILES" -gt 50 ]; then
+          echo "⚠️ Large PR: $CHANGED_FILES files changed. Consider splitting into smaller PRs."
+        fi
+
+        if [ "$CHANGED_LINES" -gt 1000 ]; then
+          echo "⚠️ Large PR: $CHANGED_LINES lines changed. Consider splitting into smaller PRs."
+        fi
+
+  required-checks:
+    name: All Checks Passed
+    runs-on: ubuntu-latest
+    needs: [validate, security, docker-check, pr-validation]
+    if: always()
+
+    steps:
+    - name: Verify all checks passed
+      run: |
+        if [[ "${{ needs.validate.result }}" != "success" ]]; then
+          echo "❌ Validation failed"
+          exit 1
+        fi
+        if [[ "${{ needs.security.result }}" != "success" ]]; then
+          echo "❌ Security scan failed"
+          exit 1
+        fi
+        if [[ "${{ needs.docker-check.result }}" != "success" ]]; then
+          echo "❌ Docker build failed"
+          exit 1
+        fi
+        if [[ "${{ needs.pr-validation.result }}" != "success" ]]; then
+          echo "❌ PR validation failed"
+          exit 1
+        fi
+        echo "✅ All PR checks passed successfully!"
