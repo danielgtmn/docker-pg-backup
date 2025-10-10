@@ -25,7 +25,8 @@ await fastify.register(swagger, {
   openapi: {
     info: {
       title: 'PostgreSQL Backup API',
-      description: 'REST API for PostgreSQL database backups with multi-cloud storage support',
+      description:
+        'REST API for PostgreSQL database backups with multi-cloud storage support',
       version: '1.0.0',
     },
     servers: [
@@ -40,7 +41,8 @@ await fastify.register(swagger, {
           type: 'apiKey',
           name: 'Authorization',
           in: 'header',
-          description: 'API Key authentication. Include your API key in the Authorization header as "Bearer {your-api-key}" or just "{your-api-key}".',
+          description:
+            'API Key authentication. Include your API key in the Authorization header as "Bearer {your-api-key}" or just "{your-api-key}".',
         },
       },
     },
@@ -63,7 +65,7 @@ await fastify.register(swaggerUi, {
     deepLinking: false,
   },
   staticCSP: true,
-  transformStaticCSP: (header) => header,
+  transformStaticCSP: header => header,
 });
 
 // Register backup routes (includes authentication)
@@ -83,10 +85,10 @@ fastify.get('/', {
           version: { type: 'string' },
           docs: { type: 'string' },
           health: { type: 'string' },
-          config: { type: 'string' }
-        }
-      }
-    }
+          config: { type: 'string' },
+        },
+      },
+    },
   },
   handler: async (_request, _reply) => {
     return {
@@ -96,7 +98,7 @@ fastify.get('/', {
       health: '/api/health',
       config: '/api/config',
     };
-  }
+  },
 });
 
 // Error handler
@@ -105,7 +107,8 @@ fastify.setErrorHandler((error, request, reply) => {
 
   reply.status(500).send({
     error: 'Internal Server Error',
-    message: env.NODE_ENV === 'development' ? error.message : 'Something went wrong',
+    message:
+      env.NODE_ENV === 'development' ? error.message : 'Something went wrong',
   });
 });
 
@@ -127,7 +130,9 @@ const start = async () => {
   try {
     await fastify.listen({ port: env.PORT, host: env.HOST });
     fastify.log.info(`Server running on http://${env.HOST}:${env.PORT}`);
-    fastify.log.info(`API Documentation available at http://${env.HOST}:${env.PORT}/docs`);
+    fastify.log.info(
+      `API Documentation available at http://${env.HOST}:${env.PORT}/docs`
+    );
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);
