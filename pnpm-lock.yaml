@@ -17,6 +17,9 @@ importers:
       '@azure/storage-blob':
         specifier: ^12.28.0
         version: 12.28.0
+      '@commitlint/format':
+        specifier: ^20.0.0
+        version: 20.0.0
       '@fastify/cors':
         specifier: ^11.1.0
         version: 11.1.0
