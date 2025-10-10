@@ -11,8 +11,7 @@
     "test": "jest --passWithNoTests",
     "lint": "eslint src --ext .ts",
     "docker:build": "docker build -t postgres-backup-api .",
-    "docker:run": "docker run -p 3000:3000 postgres-backup-api",
-    "prepare": "husky"
+    "docker:run": "docker run -p 3000:3000 postgres-backup-api"
   },
   "keywords": [
     "postgresql",
