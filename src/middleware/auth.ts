@@ -1,4 +1,5 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { env } from '../env';
 
 export interface AuthenticatedRequest extends FastifyRequest {
   user?: {
@@ -21,7 +22,7 @@ export async function authenticateApiKey(
     return;
   }
 
-  const apiKey = process.env.API_KEY;
+  const apiKey = env.API_KEY;
 
   if (!apiKey) {
     request.log.warn('API_KEY environment variable not set');

@@ -34,10 +34,12 @@
     "@fastify/swagger": "^9.5.2",
     "@fastify/swagger-ui": "^5.2.3",
     "@google-cloud/storage": "^7.17.2",
+    "@t3-oss/env-core": "^0.13.8",
     "dotenv": "^17.2.3",
     "execa": "^9.6.0",
     "fastify": "^5.6.1",
-    "pg-dump": "^0.10.0"
+    "pg-dump": "^0.10.0",
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "@commitlint/cli": "^20.1.0",
