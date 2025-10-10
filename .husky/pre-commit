@@ -1,1 +1,21 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+echo "🔍 Running pre-commit checks..."
+
+echo "📝 Checking code formatting..."
+pnpm run format:check
+
+echo "🧹 Running linter..."
+pnpm run lint
+
+echo "🔧 Running type check..."
+pnpm exec tsc --noEmit
+
+echo "🏗️ Running build check..."
+pnpm run build
+
+echo "🧪 Running tests..."
 pnpm test
+
+echo "✅ All pre-commit checks passed!"
