@@ -30,8 +30,8 @@ A modern REST API for PostgreSQL database backups to S3-compatible storage (AWS 
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
-   cd postgres-backup-api
+   git clone https://github.com/danielgtmn/docker-pg-backup.git
+   cd docker-pg-backup
    ```
 
 2. **Configure environment**
@@ -62,13 +62,13 @@ This project uses GitHub Actions for automated CI/CD. Docker images are automati
 ### **Using Published Images**
 ```bash
 # Latest version from main branch
-docker pull ghcr.io/danielgietmann/docker-pg-backup:latest
+docker pull ghcr.io/danielgtmn/docker-pg-backup:latest
 
 # Specific version
-docker pull ghcr.io/danielgietmann/docker-pg-backup:v1.0.0
+docker pull ghcr.io/danielgtmn/docker-pg-backup:v1.0.0
 
 # Commit-based version
-docker pull ghcr.io/danielgietmann/docker-pg-backup:main-<commit-sha>
+docker pull ghcr.io/danielgtmn/docker-pg-backup:main-<commit-sha>
 ```
 
 ### **Multi-Platform Support**
