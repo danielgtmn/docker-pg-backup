@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { BackupService } from '../services/BackupService.js';
-import { BackupConfig, BackupResult } from '../types/index.js';
+import { BackupConfig } from '../types/index.js';
 import { authenticateApiKey } from '../middleware/auth.js';
 
 // Validation schemas
@@ -98,7 +98,7 @@ export async function backupRoutes(fastify: FastifyInstance) {
     },
     handler: async (request: FastifyRequest, reply: FastifyReply) => {
       try {
-        const body = request.body as any;
+        const body = request.body as { databaseUrl: string; backupName?: string };
 
         // Validate required fields
         const errors: string[] = [];

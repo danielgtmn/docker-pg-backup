@@ -1,10 +1,10 @@
 import { execa } from 'execa';
 import { S3Client, PutObjectCommand, HeadObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import type { S3ClientConfig, _Object } from '@aws-sdk/client-s3';
 import { Storage } from '@google-cloud/storage';
-import { BlobServiceClient, BlobSASPermissions } from '@azure/storage-blob';
+import { BlobServiceClient, BlobSASPermissions, BlobClient } from '@azure/storage-blob';
 import { BackupConfig, BackupResult, StorageType } from '../types/index.js';
-import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 import * as path from 'path';
 
@@ -21,7 +21,7 @@ export class BackupService {
   private initializeClients() {
     // S3 Client
     if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
-      const s3Config: any = {
+      const s3Config: S3ClientConfig = {
         region: process.env.AWS_REGION || 'us-east-1',
         credentials: {
           accessKeyId: process.env.AWS_ACCESS_KEY_ID,
@@ -168,8 +168,6 @@ export class BackupService {
   }
 
   private async createDatabaseBackup(databaseUrl: string, outputPath: string): Promise<void> {
-    const fs = await import('fs');
-
     // Use pg_dump with built-in compression
     // pg_dump can compress directly with -Z option (0-9, 9 being maximum compression)
     // Use --format=custom for better compatibility across versions
@@ -407,8 +405,8 @@ export class BackupService {
 
       // Filter and sort backups (newest first)
       const filteredObjects = response.Contents!
-        .filter((obj: any) => obj.Key && (obj.Key.endsWith('.sql.gz') || obj.Key.endsWith('.sql')))
-        .sort((a: any, b: any) => {
+        .filter((obj: _Object) => obj.Key && (obj.Key.endsWith('.sql.gz') || obj.Key.endsWith('.sql')))
+        .sort((a: _Object, b: _Object) => {
           const aTime = a.LastModified?.getTime() || 0;
           const bTime = b.LastModified?.getTime() || 0;
           return bTime - aTime; // Newest first
@@ -417,7 +415,7 @@ export class BackupService {
 
       // Generate presigned URLs for each backup
       const backups = await Promise.all(
-        filteredObjects.map(async (obj: any) => {
+        filteredObjects.map(async (obj: _Object) => {
           const key = obj.Key!;
           let downloadUrl: string | undefined;
 
@@ -528,7 +526,7 @@ export class BackupService {
         includeMetadata: true,
       });
 
-      const backupBlobs: { name: string; size?: number; modified?: string; blobClient?: any; }[] = [];
+      const backupBlobs: { name: string; size?: number; modified?: string; blobClient?: BlobClient; }[] = [];
 
       for await (const blob of blobs) {
         if (backupBlobs.length >= limit) break;
@@ -560,7 +558,7 @@ export class BackupService {
             console.warn(`Failed to generate SAS URL for Azure blob ${blob.name}:`, error);
           }
 
-          const { blobClient, ...backupData } = blob;
+          const { ...backupData } = blob;
           return {
             ...backupData,
             downloadUrl,

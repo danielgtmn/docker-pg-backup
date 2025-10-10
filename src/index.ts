@@ -51,6 +51,9 @@ await fastify.register(swagger, {
   },
 });
 
+// Register auth plugin
+await fastify.register(authPlugin);
+
 // Register Swagger UI
 await fastify.register(swaggerUi, {
   routePrefix: '/docs',
@@ -84,7 +87,7 @@ fastify.get('/', {
       }
     }
   },
-  handler: async (request, reply) => {
+  handler: async (_request, _reply) => {
     return {
       message: 'PostgreSQL Backup API',
       version: '1.0.0',
