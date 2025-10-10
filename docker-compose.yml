@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  postgres-backup-api:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Override any values from .env if needed
+      - NODE_ENV=production
+
+    volumes:
+      # Mount local backup directory
+      - ${BACKUP_DIR:-./backups}:/backups:rw
+
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+    restart: unless-stopped
