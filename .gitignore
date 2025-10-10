@@ -30,6 +30,9 @@ jspm_packages/
 # Optional npm cache directory
 .npm
 
+#build
+/dist
+
 # Optional eslint cache
 .eslintcache
 

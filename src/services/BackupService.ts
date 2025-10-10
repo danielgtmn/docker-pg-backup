@@ -1,12 +1,13 @@
-import { execa } from 'execa';
-import { S3Client, PutObjectCommand, HeadObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { S3ClientConfig, _Object } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { BlobClient, BlobSASPermissions, BlobServiceClient } from '@azure/storage-blob';
 import { Storage } from '@google-cloud/storage';
-import { BlobServiceClient, BlobSASPermissions, BlobClient } from '@azure/storage-blob';
-import { BackupConfig, BackupResult, StorageType } from '../types/index.js';
+import { execa } from 'execa';
 import * as fsPromises from 'fs/promises';
 import * as path from 'path';
+import { env } from '../env.js';
+import { BackupConfig, BackupResult, StorageType } from '../types/index.js';
 
 export class BackupService {
   private s3Client: S3Client | null = null;
@@ -20,19 +21,19 @@ export class BackupService {
 
   private initializeClients() {
     // S3 Client
-    if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+    if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) {
       const s3Config: S3ClientConfig = {
-        region: process.env.AWS_REGION || 'us-east-1',
+        region: env.AWS_REGION,
         credentials: {
-          accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-          secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+          accessKeyId: env.AWS_ACCESS_KEY_ID,
+          secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
         },
       };
 
       // Support for custom S3-compatible endpoints (MinIO, DigitalOcean Spaces, etc.)
-      if (process.env.S3_ENDPOINT) {
-        console.log(`[INFO] Using custom S3 endpoint: ${process.env.S3_ENDPOINT}`);
-        s3Config.endpoint = process.env.S3_ENDPOINT;
+      if (env.S3_ENDPOINT) {
+        console.log(`[INFO] Using custom S3 endpoint: ${env.S3_ENDPOINT}`);
+        s3Config.endpoint = env.S3_ENDPOINT;
         s3Config.forcePathStyle = true; // Required for most S3-compatible services
       } else {
         console.log('[INFO] Using default AWS S3 endpoint');
@@ -42,16 +43,16 @@ export class BackupService {
     }
 
     // GCS Client
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    if (env.GOOGLE_APPLICATION_CREDENTIALS) {
       this.gcsClient = new Storage({
-        keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
+        keyFilename: env.GOOGLE_APPLICATION_CREDENTIALS,
       });
     }
 
     // Azure Client
-    if (process.env.AZURE_ACCOUNT && process.env.AZURE_ACCOUNT_KEY) {
+    if (env.AZURE_ACCOUNT && env.AZURE_ACCOUNT_KEY) {
       this.azureClient = BlobServiceClient.fromConnectionString(
-        `DefaultEndpointsProtocol=https;AccountName=${process.env.AZURE_ACCOUNT};AccountKey=${process.env.AZURE_ACCOUNT_KEY};EndpointSuffix=core.windows.net`
+        `DefaultEndpointsProtocol=https;AccountName=${env.AZURE_ACCOUNT};AccountKey=${env.AZURE_ACCOUNT_KEY};EndpointSuffix=core.windows.net`
       );
     }
   }
@@ -348,7 +349,7 @@ export class BackupService {
   }
 
   private async listLocalBackups(limit: number): Promise<{ name: string; size?: number; modified?: string; downloadUrl?: string; }[]> {
-    const backupDir = process.env.BACKUP_DIR || '/backups';
+    const backupDir = env.BACKUP_DIR;
 
     try {
       const files = await fsPromises.readdir(backupDir);
@@ -383,12 +384,12 @@ export class BackupService {
       throw new Error('S3 client not initialized');
     }
 
-    const bucket = process.env.S3_BUCKET;
+    const bucket = env.S3_BUCKET;
     if (!bucket) {
       throw new Error('S3_BUCKET environment variable not configured');
     }
 
-    const s3Prefix = prefix || process.env.S3_PREFIX || 'postgres-backups';
+    const s3Prefix = prefix || env.S3_PREFIX;
 
     try {
       const command = new ListObjectsV2Command({
@@ -451,12 +452,12 @@ export class BackupService {
       throw new Error('GCS client not initialized');
     }
 
-    const bucket = process.env.GCS_BUCKET;
+    const bucket = env.GCS_BUCKET;
     if (!bucket) {
       throw new Error('GCS_BUCKET environment variable not configured');
     }
 
-    const gcsPrefix = prefix || process.env.GCS_PREFIX || 'postgres-backups';
+    const gcsPrefix = prefix || env.GCS_PREFIX;
 
     try {
       const [files] = await this.gcsClient.bucket(bucket).getFiles({
@@ -511,13 +512,13 @@ export class BackupService {
       throw new Error('Azure client not initialized');
     }
 
-    const container = process.env.AZURE_CONTAINER;
-    const account = process.env.AZURE_ACCOUNT;
+    const container = env.AZURE_CONTAINER;
+    const account = env.AZURE_ACCOUNT;
     if (!container || !account) {
       throw new Error('AZURE_CONTAINER or AZURE_ACCOUNT environment variables not configured');
     }
 
-    const azurePrefix = prefix || process.env.AZURE_PREFIX || 'postgres-backups';
+    const azurePrefix = prefix || env.AZURE_PREFIX;
 
     try {
       const containerClient = this.azureClient.getContainerClient(container);

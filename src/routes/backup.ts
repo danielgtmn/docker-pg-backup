@@ -1,7 +1,8 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { env } from '../env.js';
+import { authenticateApiKey } from '../middleware/auth.js';
 import { BackupService } from '../services/BackupService.js';
 import { BackupConfig } from '../types/index.js';
-import { authenticateApiKey } from '../middleware/auth.js';
 
 // Validation schemas
 const backupRequestSchema = {
@@ -118,11 +119,11 @@ export async function backupRoutes(fastify: FastifyInstance) {
         }
 
         // Get S3 configuration from environment variables
-        const s3Bucket = process.env.S3_BUCKET;
-        const s3Prefix = process.env.S3_PREFIX || 'postgres-backups';
-        const awsRegion = process.env.AWS_REGION || 'us-east-1';
-        const awsAccessKeyId = process.env.AWS_ACCESS_KEY_ID;
-        const awsSecretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
+        const s3Bucket = env.S3_BUCKET;
+        const s3Prefix = env.S3_PREFIX;
+        const awsRegion = env.AWS_REGION;
+        const awsAccessKeyId = env.AWS_ACCESS_KEY_ID;
+        const awsSecretAccessKey = env.AWS_SECRET_ACCESS_KEY;
 
         // Validate that required S3 environment variables are set
         const envErrors: string[] = [];
@@ -254,7 +255,7 @@ export async function backupRoutes(fastify: FastifyInstance) {
       };
 
       // Get storage type from environment variable
-      const storageType = (process.env.STORAGE_TYPE || 's3') as 'local' | 's3' | 'gcs' | 'azure';
+      const storageType = env.STORAGE_TYPE;
 
       try {
         const backups = await backupService.listBackups(storageType, limit, prefix);
@@ -322,7 +323,7 @@ export async function backupRoutes(fastify: FastifyInstance) {
       }
     },
     handler: async (request: FastifyRequest, reply: FastifyReply) => {
-      const configuredStorage = process.env.STORAGE_TYPE || 's3';
+      const configuredStorage = env.STORAGE_TYPE;
 
       return reply.code(200).send({
         storageTypes: ['s3', 'gcs', 'azure', 'local'],

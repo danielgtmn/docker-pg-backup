@@ -1,12 +1,13 @@
-import 'dotenv/config';
-import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import 'dotenv/config';
+import Fastify from 'fastify';
+import { env } from './env.js';
 import { authPlugin } from './middleware/auth.js';
 import { backupRoutes } from './routes/backup.js';
 
-// Environment variables loaded via dotenv
+// Environment variables loaded via T3 Env
 
 const fastify = Fastify({
   logger: true,
@@ -104,7 +105,7 @@ fastify.setErrorHandler((error, request, reply) => {
 
   reply.status(500).send({
     error: 'Internal Server Error',
-    message: process.env.NODE_ENV === 'development' ? error.message : 'Something went wrong',
+    message: env.NODE_ENV === 'development' ? error.message : 'Something went wrong',
   });
 });
 
@@ -124,12 +125,9 @@ process.on('SIGINT', async () => {
 // Start server
 const start = async () => {
   try {
-    const port = parseInt(process.env.PORT || '3000');
-    const host = process.env.HOST || '0.0.0.0';
-
-    await fastify.listen({ port, host });
-    fastify.log.info(`Server running on http://${host}:${port}`);
-    fastify.log.info(`API Documentation available at http://${host}:${port}/docs`);
+    await fastify.listen({ port: env.PORT, host: env.HOST });
+    fastify.log.info(`Server running on http://${env.HOST}:${env.PORT}`);
+    fastify.log.info(`API Documentation available at http://${env.HOST}:${env.PORT}/docs`);
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);
