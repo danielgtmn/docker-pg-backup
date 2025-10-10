@@ -60,5 +60,3 @@ jspm_packages/
 ehthumbs.db
 Thumbs.db
 
-# Docker
-.dockerignore

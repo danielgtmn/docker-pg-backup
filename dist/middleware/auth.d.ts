@@ -1,4 +1,4 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 export interface AuthenticatedRequest extends FastifyRequest {
     user?: {
         apiKey: string;

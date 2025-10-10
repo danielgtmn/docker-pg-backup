@@ -1,7 +1,9 @@
-import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import 'dotenv/config';
+import Fastify from 'fastify';
+import { env } from './env.js';
 import { authPlugin } from './middleware/auth.js';
 import { backupRoutes } from './routes/backup.js';
 const fastify = Fastify({
@@ -41,6 +43,7 @@ await fastify.register(swagger, {
         ],
     },
 });
+await fastify.register(authPlugin);
 await fastify.register(swaggerUi, {
     routePrefix: '/docs',
     uiConfig: {
@@ -48,9 +51,8 @@ await fastify.register(swaggerUi, {
         deepLinking: false,
     },
     staticCSP: true,
-    transformStaticCSP: (header) => header,
+    transformStaticCSP: header => header,
 });
-await fastify.register(authPlugin);
 await fastify.register(backupRoutes, { prefix: '/api' });
 fastify.get('/', {
     schema: {
@@ -65,12 +67,12 @@ fastify.get('/', {
                     version: { type: 'string' },
                     docs: { type: 'string' },
                     health: { type: 'string' },
-                    config: { type: 'string' }
-                }
-            }
-        }
+                    config: { type: 'string' },
+                },
+            },
+        },
     },
-    handler: async (request, reply) => {
+    handler: async (_request, _reply) => {
         return {
             message: 'PostgreSQL Backup API',
             version: '1.0.0',
@@ -78,13 +80,13 @@ fastify.get('/', {
             health: '/api/health',
             config: '/api/config',
         };
-    }
+    },
 });
 fastify.setErrorHandler((error, request, reply) => {
     fastify.log.error(error);
     reply.status(500).send({
         error: 'Internal Server Error',
-        message: process.env.NODE_ENV === 'development' ? error.message : 'Something went wrong',
+        message: env.NODE_ENV === 'development' ? error.message : 'Something went wrong',
     });
 });
 process.on('SIGTERM', async () => {
@@ -99,11 +101,9 @@ process.on('SIGINT', async () => {
 });
 const start = async () => {
     try {
-        const port = parseInt(process.env.PORT || '3000');
-        const host = process.env.HOST || '0.0.0.0';
-        await fastify.listen({ port, host });
-        fastify.log.info(`Server running on http://${host}:${port}`);
-        fastify.log.info(`API Documentation available at http://${host}:${port}/docs`);
+        await fastify.listen({ port: env.PORT, host: env.HOST });
+        fastify.log.info(`Server running on http://${env.HOST}:${env.PORT}`);
+        fastify.log.info(`API Documentation available at http://${env.HOST}:${env.PORT}/docs`);
     }
     catch (err) {
         fastify.log.error(err);

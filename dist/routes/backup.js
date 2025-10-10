@@ -1,3 +1,5 @@
+import { env } from '../env.js';
+import { authenticateApiKey } from '../middleware/auth.js';
 import { BackupService } from '../services/BackupService.js';
 const backupRequestSchema = {
     type: 'object',
@@ -6,37 +8,39 @@ const backupRequestSchema = {
         databaseUrl: {
             type: 'string',
             description: 'PostgreSQL connection string',
-            pattern: '^postgresql://.+:.+@.+:.+/.+$',
-            minLength: 1
+            minLength: 1,
         },
         backupName: {
             type: 'string',
             description: 'Custom backup filename (optional)',
-            minLength: 1
-        }
+            minLength: 1,
+        },
     },
-    additionalProperties: false
+    additionalProperties: false,
 };
 export async function backupRoutes(fastify) {
     const backupService = new BackupService();
     fastify.post('/backup', {
-        preHandler: async (request, reply) => {
-            const contentType = request.headers['content-type'];
-            if (!contentType || !contentType.includes('application/json')) {
-                return reply.code(400).send({
-                    success: false,
-                    error: 'Invalid Content-Type',
-                    message: 'Content-Type header must be application/json'
-                });
-            }
-            if (!request.body || typeof request.body !== 'object') {
-                return reply.code(400).send({
-                    success: false,
-                    error: 'Invalid request body',
-                    message: 'Request body must be a valid JSON object with databaseUrl field'
-                });
-            }
-        },
+        preHandler: [
+            authenticateApiKey,
+            async (request, reply) => {
+                const contentType = request.headers['content-type'];
+                if (!contentType || !contentType.includes('application/json')) {
+                    return reply.code(400).send({
+                        success: false,
+                        error: 'Invalid Content-Type',
+                        message: 'Content-Type header must be application/json',
+                    });
+                }
+                if (!request.body || typeof request.body !== 'object') {
+                    return reply.code(400).send({
+                        success: false,
+                        error: 'Invalid request body',
+                        message: 'Request body must be a valid JSON object with databaseUrl field',
+                    });
+                }
+            },
+        ],
         schema: {
             description: 'Create a PostgreSQL database backup and upload to S3. S3 configuration is read from environment variables.',
             tags: ['backup'],
@@ -54,34 +58,34 @@ export async function backupRoutes(fastify) {
                                 backupPath: { type: 'string' },
                                 fileSize: { type: 'number' },
                                 duration: { type: 'number' },
-                                timestamp: { type: 'string', format: 'date-time' }
-                            }
-                        }
-                    }
+                                timestamp: { type: 'string', format: 'date-time' },
+                            },
+                        },
+                    },
                 },
                 400: {
                     type: 'object',
                     properties: {
                         success: { type: 'boolean', const: false },
                         error: { type: 'string' },
-                        details: { type: 'array', items: { type: 'string' } }
-                    }
+                        details: { type: 'array', items: { type: 'string' } },
+                    },
                 },
                 401: {
                     type: 'object',
                     properties: {
                         error: { type: 'string' },
-                        message: { type: 'string' }
-                    }
+                        message: { type: 'string' },
+                    },
                 },
                 500: {
                     type: 'object',
                     properties: {
                         success: { type: 'boolean', const: false },
-                        error: { type: 'string' }
-                    }
-                }
-            }
+                        error: { type: 'string' },
+                    },
+                },
+            },
         },
         handler: async (request, reply) => {
             try {
@@ -90,21 +94,22 @@ export async function backupRoutes(fastify) {
                 if (!body.databaseUrl) {
                     errors.push('databaseUrl is required');
                 }
-                else if (!body.databaseUrl.startsWith('postgresql://')) {
-                    errors.push('databaseUrl must be a valid PostgreSQL connection string starting with postgresql://');
+                else if (!body.databaseUrl.startsWith('postgresql://') &&
+                    !body.databaseUrl.startsWith('postgres://')) {
+                    errors.push('databaseUrl must start with postgresql:// or postgres://');
                 }
                 if (errors.length > 0) {
                     return reply.code(400).send({
                         success: false,
                         error: 'Validation failed',
-                        details: errors
+                        details: errors,
                     });
                 }
-                const s3Bucket = process.env.S3_BUCKET;
-                const s3Prefix = process.env.S3_PREFIX || 'postgres-backups';
-                const awsRegion = process.env.AWS_REGION || 'us-east-1';
-                const awsAccessKeyId = process.env.AWS_ACCESS_KEY_ID;
-                const awsSecretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
+                const s3Bucket = env.S3_BUCKET;
+                const s3Prefix = env.S3_PREFIX;
+                const awsRegion = env.AWS_REGION;
+                const awsAccessKeyId = env.AWS_ACCESS_KEY_ID;
+                const awsSecretAccessKey = env.AWS_SECRET_ACCESS_KEY;
                 const envErrors = [];
                 if (!s3Bucket)
                     envErrors.push('S3_BUCKET environment variable is not configured');
@@ -117,7 +122,7 @@ export async function backupRoutes(fastify) {
                     return reply.code(500).send({
                         success: false,
                         error: 'Server configuration error',
-                        message: 'S3 storage is not properly configured'
+                        message: 'S3 storage is not properly configured',
                     });
                 }
                 const config = {
@@ -168,27 +173,26 @@ export async function backupRoutes(fastify) {
         },
     });
     fastify.get('/backups', {
+        preHandler: authenticateApiKey,
         schema: {
-            description: 'List available backups for local storage',
+            description: 'List available backups from the configured storage type (STORAGE_TYPE environment variable)',
             tags: ['backup'],
             summary: 'List backups',
             querystring: {
                 type: 'object',
                 properties: {
-                    storageType: {
-                        type: 'string',
-                        enum: ['local'],
-                        default: 'local',
-                        description: 'Storage type (currently only local is supported)'
-                    },
                     limit: {
                         type: 'number',
                         minimum: 1,
                         maximum: 100,
                         default: 10,
-                        description: 'Maximum number of backups to return'
-                    }
-                }
+                        description: 'Maximum number of backups to return',
+                    },
+                    prefix: {
+                        type: 'string',
+                        description: 'Custom prefix for storage (optional, uses environment default if not provided)',
+                    },
+                },
             },
             response: {
                 200: {
@@ -201,53 +205,36 @@ export async function backupRoutes(fastify) {
                                 properties: {
                                     name: { type: 'string' },
                                     size: { type: 'number' },
-                                    modified: { type: 'string', format: 'date-time' }
-                                }
-                            }
-                        }
-                    }
+                                    modified: { type: 'string', format: 'date-time' },
+                                    downloadUrl: { type: 'string' },
+                                },
+                            },
+                        },
+                        storageType: { type: 'string' },
+                    },
                 },
                 400: {
                     type: 'object',
                     properties: {
-                        error: { type: 'string' }
-                    }
+                        error: { type: 'string' },
+                    },
                 },
                 500: {
                     type: 'object',
                     properties: {
-                        error: { type: 'string' }
-                    }
-                }
-            }
+                        error: { type: 'string' },
+                    },
+                },
+            },
         },
         handler: async (request, reply) => {
-            const { storageType = 'local', limit = 10 } = request.query;
-            if (storageType !== 'local') {
-                return reply.code(400).send({
-                    error: 'Backup listing only supported for local storage',
-                });
-            }
+            const { limit = 10, prefix } = request.query;
+            const storageType = env.STORAGE_TYPE;
             try {
-                const fs = await import('fs/promises');
-                const path = await import('path');
-                const backupDir = process.env.BACKUP_DIR || '/backups';
-                const files = await fs.readdir(backupDir);
-                const backupFiles = await Promise.all(files
-                    .filter(file => file.endsWith('.sql.gz'))
-                    .sort((a, b) => b.localeCompare(a))
-                    .slice(0, limit)
-                    .map(async (file) => {
-                    const filePath = path.join(backupDir, file);
-                    const stats = await fs.stat(filePath);
-                    return {
-                        name: file,
-                        size: stats.size,
-                        modified: stats.mtime.toISOString(),
-                    };
-                }));
+                const backups = await backupService.listBackups(storageType, limit, prefix);
                 return reply.code(200).send({
-                    backups: backupFiles,
+                    backups,
+                    storageType,
                 });
             }
             catch (error) {
@@ -270,10 +257,10 @@ export async function backupRoutes(fastify) {
                     properties: {
                         status: { type: 'string', const: 'healthy' },
                         timestamp: { type: 'string', format: 'date-time' },
-                        uptime: { type: 'number' }
-                    }
-                }
-            }
+                        uptime: { type: 'number' },
+                    },
+                },
+            },
         },
         handler: async (request, reply) => {
             const uptime = process.uptime();
@@ -285,6 +272,7 @@ export async function backupRoutes(fastify) {
         },
     });
     fastify.get('/config', {
+        preHandler: authenticateApiKey,
         schema: {
             description: 'Get current configuration (without sensitive data)',
             tags: ['system'],
@@ -295,15 +283,15 @@ export async function backupRoutes(fastify) {
                     properties: {
                         storageTypes: {
                             type: 'array',
-                            items: { type: 'string' }
+                            items: { type: 'string' },
                         },
-                        configuredStorage: { type: 'string' }
-                    }
-                }
-            }
+                        configuredStorage: { type: 'string' },
+                    },
+                },
+            },
         },
         handler: async (request, reply) => {
-            const configuredStorage = process.env.STORAGE_TYPE || 's3';
+            const configuredStorage = env.STORAGE_TYPE;
             return reply.code(200).send({
                 storageTypes: ['s3', 'gcs', 'azure', 'local'],
                 configuredStorage,

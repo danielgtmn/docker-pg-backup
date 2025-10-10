@@ -1,17 +1,23 @@
+import { env } from '../env';
 export async function authenticateApiKey(request, reply) {
-    const apiKey = process.env.API_KEY;
+    if (request.url === '/' ||
+        request.url === '/api/health' ||
+        request.url.startsWith('/docs')) {
+        return;
+    }
+    const apiKey = env.API_KEY;
     if (!apiKey) {
         request.log.warn('API_KEY environment variable not set');
         return reply.code(500).send({
             error: 'Authentication configuration error',
-            message: 'Server authentication not configured'
+            message: 'Server authentication not configured',
         });
     }
     const authHeader = request.headers.authorization;
     if (!authHeader) {
         return reply.code(401).send({
             error: 'Authentication required',
-            message: 'API key required in Authorization header'
+            message: 'API key required in Authorization header',
         });
     }
     let providedKey = authHeader;
@@ -21,7 +27,7 @@ export async function authenticateApiKey(request, reply) {
     if (providedKey !== apiKey) {
         return reply.code(401).send({
             error: 'Invalid API key',
-            message: 'The provided API key is invalid'
+            message: 'The provided API key is invalid',
         });
     }
     request.user = {
@@ -30,11 +36,4 @@ export async function authenticateApiKey(request, reply) {
 }
 export async function authPlugin(fastify) {
     fastify.addHook('preHandler', authenticateApiKey);
-    fastify.addHook('preHandler', async (request, reply) => {
-        if (request.url === '/' ||
-            request.url === '/health' ||
-            request.url.startsWith('/docs')) {
-            return;
-        }
-    });
 }

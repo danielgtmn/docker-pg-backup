@@ -1,9 +1,11 @@
-import { execa } from 'execa';
-import { S3Client, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { BlobSASPermissions, BlobServiceClient, } from '@azure/storage-blob';
 import { Storage } from '@google-cloud/storage';
-import { BlobServiceClient } from '@azure/storage-blob';
+import { execa } from 'execa';
 import * as fsPromises from 'fs/promises';
 import * as path from 'path';
+import { env } from '../env.js';
 export class BackupService {
     s3Client = null;
     gcsClient = null;
@@ -12,27 +14,31 @@ export class BackupService {
         this.initializeClients();
     }
     initializeClients() {
-        if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+        if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) {
             const s3Config = {
-                region: process.env.AWS_REGION || 'us-east-1',
+                region: env.AWS_REGION,
                 credentials: {
-                    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-                    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+                    accessKeyId: env.AWS_ACCESS_KEY_ID,
+                    secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
                 },
             };
-            if (process.env.S3_ENDPOINT) {
-                s3Config.endpoint = process.env.S3_ENDPOINT;
+            if (env.S3_ENDPOINT) {
+                console.log(`[INFO] Using custom S3 endpoint: ${env.S3_ENDPOINT}`);
+                s3Config.endpoint = env.S3_ENDPOINT;
                 s3Config.forcePathStyle = true;
+            }
+            else {
+                console.log('[INFO] Using default AWS S3 endpoint');
             }
             this.s3Client = new S3Client(s3Config);
         }
-        if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+        if (env.GOOGLE_APPLICATION_CREDENTIALS) {
             this.gcsClient = new Storage({
-                keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
+                keyFilename: env.GOOGLE_APPLICATION_CREDENTIALS,
             });
         }
-        if (process.env.AZURE_ACCOUNT && process.env.AZURE_ACCOUNT_KEY) {
-            this.azureClient = BlobServiceClient.fromConnectionString(`DefaultEndpointsProtocol=https;AccountName=${process.env.AZURE_ACCOUNT};AccountKey=${process.env.AZURE_ACCOUNT_KEY};EndpointSuffix=core.windows.net`);
+        if (env.AZURE_ACCOUNT && env.AZURE_ACCOUNT_KEY) {
+            this.azureClient = BlobServiceClient.fromConnectionString(`DefaultEndpointsProtocol=https;AccountName=${env.AZURE_ACCOUNT};AccountKey=${env.AZURE_ACCOUNT_KEY};EndpointSuffix=core.windows.net`);
         }
     }
     async createBackup(config) {
@@ -124,16 +130,16 @@ export class BackupService {
         }
     }
     async createDatabaseBackup(databaseUrl, outputPath) {
-        const fs = await import('fs');
-        const pgDump = execa('pg_dump', [databaseUrl]);
-        const gzip = execa('gzip', [], {
-            stdout: fs.createWriteStream(outputPath),
-        });
-        pgDump.stdout?.pipe(gzip.stdin);
-        await Promise.all([
-            pgDump,
-            gzip,
+        const result = await execa('pg_dump', [
+            databaseUrl,
+            '--format=custom',
+            '-Z',
+            '6',
+            '--no-password',
+            '--clean',
+            '--if-exists',
         ]);
+        await fsPromises.writeFile(outputPath, result.stdout);
     }
     async getFileSize(filePath) {
         const stats = await fsPromises.stat(filePath);
@@ -244,9 +250,221 @@ export class BackupService {
         }
     }
     async verifyLocalUpload(uploadPath) {
-        const exists = await fsPromises.access(uploadPath).then(() => true).catch(() => false);
+        const exists = await fsPromises
+            .access(uploadPath)
+            .then(() => true)
+            .catch(() => false);
         if (!exists) {
             throw new Error('Backup verification failed - file not found locally');
+        }
+    }
+    async listBackups(storageType, limit = 10, prefix) {
+        switch (storageType) {
+            case 'local':
+                return await this.listLocalBackups(limit);
+            case 's3':
+                return await this.listS3Backups(limit, prefix);
+            case 'gcs':
+                return await this.listGCSBackups(limit, prefix);
+            case 'azure':
+                return await this.listAzureBackups(limit, prefix);
+            default:
+                throw new Error(`Unsupported storage type for listing: ${storageType}`);
+        }
+    }
+    async listLocalBackups(limit) {
+        const backupDir = env.BACKUP_DIR;
+        try {
+            const files = await fsPromises.readdir(backupDir);
+            const backupFiles = await Promise.all(files
+                .filter(file => file.endsWith('.sql.gz') || file.endsWith('.sql'))
+                .sort((a, b) => b.localeCompare(a))
+                .slice(0, limit)
+                .map(async (file) => {
+                const filePath = path.join(backupDir, file);
+                const stats = await fsPromises.stat(filePath);
+                return {
+                    name: file,
+                    size: stats.size,
+                    modified: stats.mtime.toISOString(),
+                    downloadUrl: `/backups/${file}`,
+                };
+            }));
+            return backupFiles;
+        }
+        catch (error) {
+            console.error('Error listing local backups:', error);
+            return [];
+        }
+    }
+    async listS3Backups(limit, prefix) {
+        if (!this.s3Client) {
+            throw new Error('S3 client not initialized');
+        }
+        const bucket = env.S3_BUCKET;
+        if (!bucket) {
+            throw new Error('S3_BUCKET environment variable not configured');
+        }
+        const s3Prefix = prefix || env.S3_PREFIX;
+        try {
+            const command = new ListObjectsV2Command({
+                Bucket: bucket,
+                Prefix: s3Prefix,
+                MaxKeys: limit,
+            });
+            const response = await this.s3Client.send(command);
+            if (!response.Contents) {
+                return [];
+            }
+            const filteredObjects = response
+                .Contents.filter((obj) => obj.Key && (obj.Key.endsWith('.sql.gz') || obj.Key.endsWith('.sql')))
+                .sort((a, b) => {
+                const aTime = a.LastModified?.getTime() || 0;
+                const bTime = b.LastModified?.getTime() || 0;
+                return bTime - aTime;
+            })
+                .slice(0, limit);
+            const backups = await Promise.all(filteredObjects.map(async (obj) => {
+                const key = obj.Key;
+                let downloadUrl;
+                try {
+                    const command = new GetObjectCommand({
+                        Bucket: bucket,
+                        Key: key,
+                    });
+                    downloadUrl = await getSignedUrl(this.s3Client, command, {
+                        expiresIn: 3600,
+                    });
+                }
+                catch (error) {
+                    console.warn(`Failed to generate presigned URL for ${key}:`, error);
+                }
+                return {
+                    name: key.split('/').pop() || key,
+                    size: obj.Size,
+                    modified: obj.LastModified?.toISOString(),
+                    downloadUrl,
+                };
+            }));
+            return backups;
+        }
+        catch (error) {
+            console.error('Error listing S3 backups:', error);
+            return [];
+        }
+    }
+    async listGCSBackups(limit, prefix) {
+        if (!this.gcsClient) {
+            throw new Error('GCS client not initialized');
+        }
+        const bucket = env.GCS_BUCKET;
+        if (!bucket) {
+            throw new Error('GCS_BUCKET environment variable not configured');
+        }
+        const gcsPrefix = prefix || env.GCS_PREFIX;
+        try {
+            const [files] = await this.gcsClient.bucket(bucket).getFiles({
+                prefix: gcsPrefix,
+                maxResults: limit,
+            });
+            const filteredFiles = files
+                .filter(file => file.name.endsWith('.sql.gz') || file.name.endsWith('.sql'))
+                .sort((a, b) => {
+                const aTime = a.metadata.updated
+                    ? new Date(a.metadata.updated).getTime()
+                    : 0;
+                const bTime = b.metadata.updated
+                    ? new Date(b.metadata.updated).getTime()
+                    : 0;
+                return bTime - aTime;
+            })
+                .slice(0, limit);
+            const backups = await Promise.all(filteredFiles.map(async (file) => {
+                let downloadUrl;
+                try {
+                    const [url] = await file.getSignedUrl({
+                        version: 'v4',
+                        action: 'read',
+                        expires: Date.now() + 60 * 60 * 1000,
+                    });
+                    downloadUrl = url;
+                }
+                catch (error) {
+                    console.warn(`Failed to generate signed URL for GCS file ${file.name}:`, error);
+                }
+                return {
+                    name: file.name.split('/').pop() || file.name,
+                    size: file.metadata.size
+                        ? parseInt(String(file.metadata.size))
+                        : undefined,
+                    modified: file.metadata.updated,
+                    downloadUrl,
+                };
+            }));
+            return backups;
+        }
+        catch (error) {
+            console.error('Error listing GCS backups:', error);
+            return [];
+        }
+    }
+    async listAzureBackups(limit, prefix) {
+        if (!this.azureClient) {
+            throw new Error('Azure client not initialized');
+        }
+        const container = env.AZURE_CONTAINER;
+        const account = env.AZURE_ACCOUNT;
+        if (!container || !account) {
+            throw new Error('AZURE_CONTAINER or AZURE_ACCOUNT environment variables not configured');
+        }
+        const azurePrefix = prefix || env.AZURE_PREFIX;
+        try {
+            const containerClient = this.azureClient.getContainerClient(container);
+            const blobs = containerClient.listBlobsFlat({
+                prefix: azurePrefix,
+                includeMetadata: true,
+            });
+            const backupBlobs = [];
+            for await (const blob of blobs) {
+                if (backupBlobs.length >= limit)
+                    break;
+                if (blob.name.endsWith('.sql.gz') || blob.name.endsWith('.sql')) {
+                    const blobClient = containerClient.getBlobClient(blob.name);
+                    backupBlobs.push({
+                        name: blob.name.split('/').pop() || blob.name,
+                        size: blob.properties.contentLength,
+                        modified: blob.properties.lastModified?.toISOString(),
+                        blobClient,
+                    });
+                }
+            }
+            const backups = await Promise.all(backupBlobs.map(async (blob) => {
+                let downloadUrl;
+                try {
+                    const sasToken = await blob.blobClient.generateSasUrl({
+                        expiresOn: new Date(Date.now() + 60 * 60 * 1000),
+                        permissions: BlobSASPermissions.parse('r'),
+                    });
+                    downloadUrl = sasToken;
+                }
+                catch (error) {
+                    console.warn(`Failed to generate SAS URL for Azure blob ${blob.name}:`, error);
+                }
+                const { ...backupData } = blob;
+                return {
+                    ...backupData,
+                    downloadUrl,
+                };
+            }));
+            return backups.sort((a, b) => {
+                const aTime = a.modified ? new Date(a.modified).getTime() : 0;
+                const bTime = b.modified ? new Date(b.modified).getTime() : 0;
+                return bTime - aTime;
+            });
+        }
+        catch (error) {
+            console.error('Error listing Azure backups:', error);
+            return [];
         }
     }
 }
