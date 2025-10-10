@@ -1,7 +1,17 @@
 import type { S3ClientConfig, _Object } from '@aws-sdk/client-s3';
-import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { BlobClient, BlobSASPermissions, BlobServiceClient } from '@azure/storage-blob';
+import {
+  BlobClient,
+  BlobSASPermissions,
+  BlobServiceClient,
+} from '@azure/storage-blob';
 import { Storage } from '@google-cloud/storage';
 import { execa } from 'execa';
 import * as fsPromises from 'fs/promises';
@@ -66,13 +76,16 @@ export class BackupService {
       this.validateConfig(config);
 
       // Generate backup filename
-      const backupName = config.backupName || `${timestamp.replace(/[:.]/g, '-')}_backup.sql.gz`;
+      const backupName =
+        config.backupName || `${timestamp.replace(/[:.]/g, '-')}_backup.sql.gz`;
       const tempFile = `/tmp/pg_backup_${Date.now()}.sql`;
 
       console.log(`[INFO] Starting PostgreSQL backup...`);
       console.log(`[INFO] Database: ${this.extractDbInfo(config.databaseUrl)}`);
       console.log(`[INFO] Storage type: ${config.storageType}`);
-      console.log(`[INFO] Destination: ${this.getDestinationInfo(config, backupName)}`);
+      console.log(
+        `[INFO] Destination: ${this.getDestinationInfo(config, backupName)}`
+      );
 
       // Create the backup using pg_dump
       await this.createDatabaseBackup(config.databaseUrl, tempFile);
@@ -99,12 +112,14 @@ export class BackupService {
         duration,
         timestamp,
       };
-
     } catch (error) {
       const duration = Date.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unknown error';
 
-      console.error(`[ERROR] Backup failed after ${duration}ms: ${errorMessage}`);
+      console.error(
+        `[ERROR] Backup failed after ${duration}ms: ${errorMessage}`
+      );
 
       return {
         success: false,
@@ -168,17 +183,21 @@ export class BackupService {
     }
   }
 
-  private async createDatabaseBackup(databaseUrl: string, outputPath: string): Promise<void> {
+  private async createDatabaseBackup(
+    databaseUrl: string,
+    outputPath: string
+  ): Promise<void> {
     // Use pg_dump with built-in compression
     // pg_dump can compress directly with -Z option (0-9, 9 being maximum compression)
     // Use --format=custom for better compatibility across versions
     const result = await execa('pg_dump', [
       databaseUrl,
       '--format=custom',
-      '-Z', '6',
+      '-Z',
+      '6',
       '--no-password',
       '--clean',
-      '--if-exists'
+      '--if-exists',
     ]);
 
     // Write the compressed output to file
@@ -190,7 +209,11 @@ export class BackupService {
     return stats.size;
   }
 
-  private async uploadBackup(config: BackupConfig, tempFile: string, backupName: string): Promise<string> {
+  private async uploadBackup(
+    config: BackupConfig,
+    tempFile: string,
+    backupName: string
+  ): Promise<string> {
     switch (config.storageType) {
       case 's3':
         return await this.uploadToS3(config, tempFile, backupName);
@@ -205,7 +228,11 @@ export class BackupService {
     }
   }
 
-  private async uploadToS3(config: BackupConfig, tempFile: string, backupName: string): Promise<string> {
+  private async uploadToS3(
+    config: BackupConfig,
+    tempFile: string,
+    backupName: string
+  ): Promise<string> {
     if (!this.s3Client || !config.s3Bucket) {
       throw new Error('S3 client not initialized or bucket not specified');
     }
@@ -224,33 +251,53 @@ export class BackupService {
     return `s3://${config.s3Bucket}/${key}`;
   }
 
-  private async uploadToGCS(config: BackupConfig, tempFile: string, backupName: string): Promise<string> {
+  private async uploadToGCS(
+    config: BackupConfig,
+    tempFile: string,
+    backupName: string
+  ): Promise<string> {
     if (!this.gcsClient || !config.gcsBucket) {
       throw new Error('GCS client not initialized or bucket not specified');
     }
 
     const bucket = this.gcsClient.bucket(config.gcsBucket);
-    const file = bucket.file(`${config.gcsPrefix || 'postgres-backups'}/${backupName}`);
+    const file = bucket.file(
+      `${config.gcsPrefix || 'postgres-backups'}/${backupName}`
+    );
 
     await file.save(await fsPromises.readFile(tempFile));
 
     return `gs://${config.gcsBucket}/${config.gcsPrefix || 'postgres-backups'}/${backupName}`;
   }
 
-  private async uploadToAzure(config: BackupConfig, tempFile: string, backupName: string): Promise<string> {
+  private async uploadToAzure(
+    config: BackupConfig,
+    tempFile: string,
+    backupName: string
+  ): Promise<string> {
     if (!this.azureClient || !config.azureAccount || !config.azureContainer) {
-      throw new Error('Azure client not initialized or account/container not specified');
+      throw new Error(
+        'Azure client not initialized or account/container not specified'
+      );
     }
 
-    const containerClient = this.azureClient.getContainerClient(config.azureContainer);
-    const blockBlobClient = containerClient.getBlockBlobClient(`${config.azurePrefix || 'postgres-backups'}/${backupName}`);
+    const containerClient = this.azureClient.getContainerClient(
+      config.azureContainer
+    );
+    const blockBlobClient = containerClient.getBlockBlobClient(
+      `${config.azurePrefix || 'postgres-backups'}/${backupName}`
+    );
 
     await blockBlobClient.uploadFile(tempFile);
 
     return `https://${config.azureAccount}.blob.core.windows.net/${config.azureContainer}/${config.azurePrefix || 'postgres-backups'}/${backupName}`;
   }
 
-  private async uploadToLocal(config: BackupConfig, tempFile: string, backupName: string): Promise<string> {
+  private async uploadToLocal(
+    config: BackupConfig,
+    tempFile: string,
+    backupName: string
+  ): Promise<string> {
     if (!config.backupDir) {
       throw new Error('Backup directory not specified');
     }
@@ -264,7 +311,10 @@ export class BackupService {
     return destinationPath;
   }
 
-  private async verifyUpload(config: BackupConfig, uploadPath: string): Promise<void> {
+  private async verifyUpload(
+    config: BackupConfig,
+    uploadPath: string
+  ): Promise<void> {
     switch (config.storageType) {
       case 's3':
         await this.verifyS3Upload(config, uploadPath);
@@ -281,7 +331,10 @@ export class BackupService {
     }
   }
 
-  private async verifyS3Upload(config: BackupConfig, uploadPath: string): Promise<void> {
+  private async verifyS3Upload(
+    config: BackupConfig,
+    uploadPath: string
+  ): Promise<void> {
     if (!this.s3Client || !config.s3Bucket) return;
 
     const url = new URL(uploadPath);
@@ -295,7 +348,10 @@ export class BackupService {
     );
   }
 
-  private async verifyGCSUpload(config: BackupConfig, uploadPath: string): Promise<void> {
+  private async verifyGCSUpload(
+    config: BackupConfig,
+    uploadPath: string
+  ): Promise<void> {
     if (!this.gcsClient || !config.gcsBucket) return;
 
     const bucket = this.gcsClient.bucket(config.gcsBucket);
@@ -310,10 +366,16 @@ export class BackupService {
     }
   }
 
-  private async verifyAzureUpload(config: BackupConfig, uploadPath: string): Promise<void> {
-    if (!this.azureClient || !config.azureAccount || !config.azureContainer) return;
+  private async verifyAzureUpload(
+    config: BackupConfig,
+    uploadPath: string
+  ): Promise<void> {
+    if (!this.azureClient || !config.azureAccount || !config.azureContainer)
+      return;
 
-    const containerClient = this.azureClient.getContainerClient(config.azureContainer);
+    const containerClient = this.azureClient.getContainerClient(
+      config.azureContainer
+    );
     const url = new URL(uploadPath);
     const blobPath = url.pathname.split('/').slice(3).join('/'); // Extract blob path
 
@@ -326,14 +388,23 @@ export class BackupService {
   }
 
   private async verifyLocalUpload(uploadPath: string): Promise<void> {
-    const exists = await fsPromises.access(uploadPath).then(() => true).catch(() => false);
+    const exists = await fsPromises
+      .access(uploadPath)
+      .then(() => true)
+      .catch(() => false);
 
     if (!exists) {
       throw new Error('Backup verification failed - file not found locally');
     }
   }
 
-  async listBackups(storageType: StorageType, limit: number = 10, prefix?: string): Promise<{ name: string; size?: number; modified?: string; downloadUrl?: string; }[]> {
+  async listBackups(
+    storageType: StorageType,
+    limit: number = 10,
+    prefix?: string
+  ): Promise<
+    { name: string; size?: number; modified?: string; downloadUrl?: string }[]
+  > {
     switch (storageType) {
       case 'local':
         return await this.listLocalBackups(limit);
@@ -348,7 +419,11 @@ export class BackupService {
     }
   }
 
-  private async listLocalBackups(limit: number): Promise<{ name: string; size?: number; modified?: string; downloadUrl?: string; }[]> {
+  private async listLocalBackups(
+    limit: number
+  ): Promise<
+    { name: string; size?: number; modified?: string; downloadUrl?: string }[]
+  > {
     const backupDir = env.BACKUP_DIR;
 
     try {
@@ -359,7 +434,7 @@ export class BackupService {
           .filter(file => file.endsWith('.sql.gz') || file.endsWith('.sql'))
           .sort((a, b) => b.localeCompare(a)) // Sort by name (newest first)
           .slice(0, limit)
-          .map(async (file) => {
+          .map(async file => {
             const filePath = path.join(backupDir, file);
             const stats = await fsPromises.stat(filePath);
 
@@ -379,7 +454,12 @@ export class BackupService {
     }
   }
 
-  private async listS3Backups(limit: number, prefix?: string): Promise<{ name: string; size?: number; modified?: string; downloadUrl?: string; }[]> {
+  private async listS3Backups(
+    limit: number,
+    prefix?: string
+  ): Promise<
+    { name: string; size?: number; modified?: string; downloadUrl?: string }[]
+  > {
     if (!this.s3Client) {
       throw new Error('S3 client not initialized');
     }
@@ -405,8 +485,11 @@ export class BackupService {
       }
 
       // Filter and sort backups (newest first)
-      const filteredObjects = response.Contents!
-        .filter((obj: _Object) => obj.Key && (obj.Key.endsWith('.sql.gz') || obj.Key.endsWith('.sql')))
+      const filteredObjects = response
+        .Contents!.filter(
+          (obj: _Object) =>
+            obj.Key && (obj.Key.endsWith('.sql.gz') || obj.Key.endsWith('.sql'))
+        )
         .sort((a: _Object, b: _Object) => {
           const aTime = a.LastModified?.getTime() || 0;
           const bTime = b.LastModified?.getTime() || 0;
@@ -426,7 +509,9 @@ export class BackupService {
               Bucket: bucket,
               Key: key,
             });
-            downloadUrl = await getSignedUrl(this.s3Client!, command, { expiresIn: 3600 });
+            downloadUrl = await getSignedUrl(this.s3Client!, command, {
+              expiresIn: 3600,
+            });
           } catch (error) {
             console.warn(`Failed to generate presigned URL for ${key}:`, error);
           }
@@ -447,7 +532,12 @@ export class BackupService {
     }
   }
 
-  private async listGCSBackups(limit: number, prefix?: string): Promise<{ name: string; size?: number; modified?: string; downloadUrl?: string; }[]> {
+  private async listGCSBackups(
+    limit: number,
+    prefix?: string
+  ): Promise<
+    { name: string; size?: number; modified?: string; downloadUrl?: string }[]
+  > {
     if (!this.gcsClient) {
       throw new Error('GCS client not initialized');
     }
@@ -466,17 +556,23 @@ export class BackupService {
       });
 
       const filteredFiles = files
-        .filter(file => file.name.endsWith('.sql.gz') || file.name.endsWith('.sql'))
+        .filter(
+          file => file.name.endsWith('.sql.gz') || file.name.endsWith('.sql')
+        )
         .sort((a, b) => {
-          const aTime = a.metadata.updated ? new Date(a.metadata.updated).getTime() : 0;
-          const bTime = b.metadata.updated ? new Date(b.metadata.updated).getTime() : 0;
+          const aTime = a.metadata.updated
+            ? new Date(a.metadata.updated).getTime()
+            : 0;
+          const bTime = b.metadata.updated
+            ? new Date(b.metadata.updated).getTime()
+            : 0;
           return bTime - aTime; // Newest first
         })
         .slice(0, limit);
 
       // Generate signed URLs for each backup
       const backups = await Promise.all(
-        filteredFiles.map(async (file) => {
+        filteredFiles.map(async file => {
           let downloadUrl: string | undefined;
 
           try {
@@ -488,12 +584,17 @@ export class BackupService {
             });
             downloadUrl = url;
           } catch (error) {
-            console.warn(`Failed to generate signed URL for GCS file ${file.name}:`, error);
+            console.warn(
+              `Failed to generate signed URL for GCS file ${file.name}:`,
+              error
+            );
           }
 
           return {
             name: file.name.split('/').pop() || file.name,
-            size: file.metadata.size ? parseInt(String(file.metadata.size)) : undefined,
+            size: file.metadata.size
+              ? parseInt(String(file.metadata.size))
+              : undefined,
             modified: file.metadata.updated,
             downloadUrl,
           };
@@ -507,7 +608,12 @@ export class BackupService {
     }
   }
 
-  private async listAzureBackups(limit: number, prefix?: string): Promise<{ name: string; size?: number; modified?: string; downloadUrl?: string; }[]> {
+  private async listAzureBackups(
+    limit: number,
+    prefix?: string
+  ): Promise<
+    { name: string; size?: number; modified?: string; downloadUrl?: string }[]
+  > {
     if (!this.azureClient) {
       throw new Error('Azure client not initialized');
     }
@@ -515,7 +621,9 @@ export class BackupService {
     const container = env.AZURE_CONTAINER;
     const account = env.AZURE_ACCOUNT;
     if (!container || !account) {
-      throw new Error('AZURE_CONTAINER or AZURE_ACCOUNT environment variables not configured');
+      throw new Error(
+        'AZURE_CONTAINER or AZURE_ACCOUNT environment variables not configured'
+      );
     }
 
     const azurePrefix = prefix || env.AZURE_PREFIX;
@@ -527,7 +635,12 @@ export class BackupService {
         includeMetadata: true,
       });
 
-      const backupBlobs: { name: string; size?: number; modified?: string; blobClient?: BlobClient; }[] = [];
+      const backupBlobs: {
+        name: string;
+        size?: number;
+        modified?: string;
+        blobClient?: BlobClient;
+      }[] = [];
 
       for await (const blob of blobs) {
         if (backupBlobs.length >= limit) break;
@@ -545,7 +658,7 @@ export class BackupService {
 
       // Generate SAS URLs for each backup
       const backups = await Promise.all(
-        backupBlobs.map(async (blob) => {
+        backupBlobs.map(async blob => {
           let downloadUrl: string | undefined;
 
           try {
@@ -556,7 +669,10 @@ export class BackupService {
             });
             downloadUrl = sasToken;
           } catch (error) {
-            console.warn(`Failed to generate SAS URL for Azure blob ${blob.name}:`, error);
+            console.warn(
+              `Failed to generate SAS URL for Azure blob ${blob.name}:`,
+              error
+            );
           }
 
           const { ...backupData } = blob;
