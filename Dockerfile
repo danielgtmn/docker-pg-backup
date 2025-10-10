@@ -1,21 +1,11 @@
 # PostgreSQL Backup API Docker Image
-FROM postgres:17-alpine
+FROM node:18-alpine AS builder
 
-# Install Node.js and essential tools
-RUN apk add --no-cache \
-    nodejs \
-    npm \
-    curl \
-    gzip \
-    bash \
-    && npm install -g pnpm typescript \
-    && rm -rf /var/cache/apk/*
+# Install pnpm globally
+RUN npm install -g pnpm
 
 # Set working directory
 WORKDIR /app
-
-# Install pnpm and TypeScript
-RUN npm install -g pnpm typescript
 
 # Copy package files
 COPY package*.json pnpm-lock.yaml ./
@@ -30,8 +20,28 @@ COPY tsconfig.json ./
 # Build the application
 RUN pnpm run build
 
-# Remove devDependencies to reduce image size
-RUN pnpm prune --prod
+# Production stage
+FROM postgres:17-alpine
+
+# Install Node.js runtime and essential tools
+RUN apk add --no-cache \
+    nodejs \
+    npm \
+    curl \
+    gzip \
+    bash \
+    && npm install -g pnpm \
+    && rm -rf /var/cache/apk/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy built application from builder stage
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/package*.json /app/pnpm-lock.yaml ./
+
+# Install only production dependencies
+RUN pnpm install --prod --frozen-lockfile
 
 # Create backup directory (postgres user should have access)
 RUN mkdir -p /backups && chown -R postgres:postgres /backups

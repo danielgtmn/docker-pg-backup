@@ -50,6 +50,30 @@ A modern REST API for PostgreSQL database backups to S3-compatible storage (AWS 
    - Documentation: http://localhost:3000/docs
    - Health check: http://localhost:3000/api/health
 
+## 🚀 CI/CD & Container Registry
+
+This project uses GitHub Actions for automated CI/CD. Docker images are automatically built and published to the GitHub Container Registry (ghcr.io).
+
+### **Automated Builds**
+- **Push to main**: Triggers full CI pipeline with container build and push
+- **Pull Requests**: Runs tests and linting without container push
+- **Version Tags**: Pushing `v*` tags creates versioned releases
+
+### **Using Published Images**
+```bash
+# Latest version from main branch
+docker pull ghcr.io/danielgietmann/docker-pg-backup:latest
+
+# Specific version
+docker pull ghcr.io/danielgietmann/docker-pg-backup:v1.0.0
+
+# Commit-based version
+docker pull ghcr.io/danielgietmann/docker-pg-backup:main-<commit-sha>
+```
+
+### **Multi-Platform Support**
+Images are built for both `linux/amd64` and `linux/arm64` architectures.
+
 ## 🔧 Configuration
 
 Create a `.env` file based on `env.example`:
