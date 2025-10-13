@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 jobs:
   sync-wiki:
@@ -16,6 +17,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup git credentials
+        run: |
+          git config --global credential.helper store
+          echo "https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@github.com" > ~/.git-credentials
 
       - name: Prepare wiki working dir
         run: |
@@ -33,7 +39,7 @@ jobs:
             git config user.name "${{ github.actor }}"
             git config user.email "${{ github.actor }}@users.noreply.github.com"
             git add .
-            git commit -m "Sync wiki from docs/wiki"
+            git commit -m "Sync wiki from docs/wiki [skip ci]"
             git push
           else
             echo "No changes to sync."
