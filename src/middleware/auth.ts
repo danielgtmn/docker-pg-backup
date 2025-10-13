@@ -1,4 +1,5 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { env } from '../env';
 
 export interface AuthenticatedRequest extends FastifyRequest {
   user?: {
@@ -15,19 +16,21 @@ export async function authenticateApiKey(
   reply: FastifyReply
 ): Promise<void> {
   // Skip authentication for certain routes
-  if (request.url === '/' ||
-      request.url === '/api/health' ||
-      request.url.startsWith('/docs')) {
+  if (
+    request.url === '/' ||
+    request.url === '/api/health' ||
+    request.url.startsWith('/docs')
+  ) {
     return;
   }
 
-  const apiKey = process.env.API_KEY;
+  const apiKey = env.API_KEY;
 
   if (!apiKey) {
     request.log.warn('API_KEY environment variable not set');
     return reply.code(500).send({
       error: 'Authentication configuration error',
-      message: 'Server authentication not configured'
+      message: 'Server authentication not configured',
     });
   }
 
@@ -36,7 +39,7 @@ export async function authenticateApiKey(
   if (!authHeader) {
     return reply.code(401).send({
       error: 'Authentication required',
-      message: 'API key required in Authorization header'
+      message: 'API key required in Authorization header',
     });
   }
 
@@ -49,7 +52,7 @@ export async function authenticateApiKey(
   if (providedKey !== apiKey) {
     return reply.code(401).send({
       error: 'Invalid API key',
-      message: 'The provided API key is invalid'
+      message: 'The provided API key is invalid',
     });
   }
 
