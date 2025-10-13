@@ -1,0 +1,42 @@
+name: Sync Wiki
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "docs/wiki/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  sync-wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare wiki working dir
+        run: |
+          rm -rf /tmp/wiki
+          git clone "https://github.com/${{ github.repository }}.wiki.git" /tmp/wiki
+
+      - name: Copy docs to wiki
+        run: |
+          rsync -a --delete docs/wiki/ /tmp/wiki/
+
+      - name: Commit and push if changes
+        working-directory: /tmp/wiki
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "${{ github.actor }}"
+            git config user.email "${{ github.actor }}@users.noreply.github.com"
+            git add .
+            git commit -m "Sync wiki from docs/wiki"
+            git push
+          else
+            echo "No changes to sync."
+          fi
+
+
