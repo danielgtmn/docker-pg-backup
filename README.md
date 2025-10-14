@@ -46,9 +46,10 @@ A modern REST API for PostgreSQL database backups to S3-compatible storage (AWS 
    ```
 
 4. **Access the API**
-   - API: http://localhost:3000
+   - API Base: http://localhost:3000
    - Documentation: http://localhost:3000/docs
-   - Health check: http://localhost:3000/api/health
+   - Health check: http://localhost:3000/v1/api/health
+   - Legacy health check: http://localhost:3000/api/health (auto-redirects)
 
 ## 🚀 CI/CD & Container Registry
 
@@ -148,20 +149,31 @@ AWS_SECRET_ACCESS_KEY=spaces-secret
 - **Wasabi**: `S3_ENDPOINT=https://s3.wasabisys.com`
 - **Backblaze B2**: `S3_ENDPOINT=https://s3.us-west-002.backblazeb2.com`
 
-## 📡 API Endpoints
+## 📡 API Versioning
+
+This API uses semantic versioning for all endpoints to ensure backward compatibility and smooth upgrades.
+
+### Version Strategy
+
+- **Current Version**: `v1` (stable)
+- **Version Format**: `/v{number}/api/{endpoint}`
+- **Backward Compatibility**: Legacy `/api/*` routes are automatically redirected to `/v1/api/*`
+- **Deprecation Policy**: Older versions are supported for 12 months after new version release
+
+### Supported API Versions
+
+| Version | Status | Release Date | Deprecation Date | Sunset Date |
+|---------|--------|--------------|------------------|-------------|
+| `v1` | Current | 2024-01-01 | - | - |
+
+### Versioned API Endpoints
 
 > **Note:** All API endpoints require authentication via API key in the `Authorization` header.
 
-### 📋 Interactive API Documentation
-Visit `http://localhost:3000/docs` for the complete interactive Swagger documentation with:
-- ✅ Detailed request/response schemas
-- ✅ Schema validation details
-- ✅ Try-it-out functionality
-- ✅ Authentication setup
-
-### Create Backup
+#### Version 1 (Current)
 ```http
-POST /api/backup
+# Create Backup
+POST /v1/api/backup
 Authorization: Bearer your-api-key-here
 Content-Type: application/json
 
@@ -169,6 +181,86 @@ Content-Type: application/json
   "databaseUrl": "postgresql://user:pass@host:5432/mydb",
   "backupName": "my-backup.sql.gz"  // optional
 }
+
+# List Backups
+GET /v1/api/backups?limit=10&prefix=my-backups
+
+# Health Check
+GET /v1/api/health
+
+# Configuration Info
+GET /v1/api/config
+```
+
+#### Legacy Compatibility (Automatic Redirect)
+The following legacy routes are automatically redirected to versioned endpoints:
+- `/api/backup` → `/v1/api/backup`
+- `/api/backups` → `/v1/api/backups`
+- `/api/health` → `/v1/api/health`
+- `/api/config` → `/v1/api/config`
+
+### 📋 Interactive API Documentation
+Visit `http://localhost:3000/docs` for the complete interactive Swagger documentation with:
+- ✅ Detailed request/response schemas
+- ✅ Schema validation details
+- ✅ Try-it-out functionality
+- ✅ Authentication setup
+- ✅ Version-specific documentation
+
+### Migration Guidelines
+
+#### Upgrading from Legacy API
+
+If you're currently using the legacy `/api/*` endpoints:
+
+1. **No immediate action required** - Legacy routes still work via automatic redirects
+2. **Update your clients** to use versioned endpoints (`/v1/api/*`) for better performance
+3. **Test your integration** with versioned endpoints in a staging environment
+4. **Update your client code** to use the new endpoints before legacy deprecation
+
+#### Example Migration
+
+**Before (Legacy):**
+```bash
+curl -X POST http://localhost:3000/api/backup \
+  -H "Authorization: Bearer your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{"databaseUrl": "postgresql://..."}'
+```
+
+**After (Versioned):**
+```bash
+curl -X POST http://localhost:3000/v1/api/backup \
+  -H "Authorization: Bearer your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{"databaseUrl": "postgresql://..."}'
+```
+
+### Deprecation and Sunset Policy
+
+1. **New Version Release**: When a new API version is released, the previous version enters "deprecated" status
+2. **Deprecation Period**: Deprecated versions are supported for 12 months with full functionality
+3. **Sunset Date**: After 12 months, deprecated versions are removed from the API
+4. **Communication**: Version changes are communicated via:
+   - GitHub release notes
+   - API response headers (`X-API-Version`, `X-Deprecation-Warning`)
+   - Updated documentation
+
+### Version Headers
+
+API responses include version information in headers:
+
+```http
+X-API-Version: v1
+X-API-Current-Version: v1
+X-API-Supported-Versions: v1
+```
+
+Deprecated endpoints include additional headers:
+
+```http
+X-Deprecation-Warning: "API version v1 is deprecated. Please migrate to v2"
+X-Sunset-Date: "2025-01-01T00:00:00Z"
 ```
 
 **Required headers:**
@@ -194,19 +286,42 @@ Content-Type: application/json
 }
 ```
 
-### List Backups (Local Storage)
+### List Backups
+
+#### Versioned Endpoint (Recommended)
 ```http
-GET /api/backups?storageType=local&limit=10
+GET /v1/api/backups?limit=10&prefix=my-backups
+```
+
+#### Legacy Endpoint (Auto-redirects to versioned)
+```http
+GET /api/backups?limit=10&prefix=my-backups
 ```
 
 ### Health Check
+
+#### Versioned Endpoint (Recommended)
+```http
+GET /v1/api/health
+```
+
+#### Legacy Endpoint (Auto-redirects to versioned)
 ```http
 GET /api/health
 ```
 
 ### Configuration Info
+
+#### Versioned Endpoint (Recommended)
+```http
+GET /v1/api/config
+Authorization: Bearer your-api-key-here
+```
+
+#### Legacy Endpoint (Auto-redirects to versioned)
 ```http
 GET /api/config
+Authorization: Bearer your-api-key-here
 ```
 
 ## 🐳 Docker Usage
@@ -313,10 +428,11 @@ Common HTTP status codes:
 
 ## 📊 Monitoring
 
-- Health check endpoint at `/api/health`
+- Health check endpoint at `/v1/api/health` (versioned) or `/api/health` (legacy, auto-redirects)
 - Detailed logging in container logs
 - Docker health checks configured
 - API metrics available in logs
+- Version information included in response headers
 
 ## 🤝 Contributing
 

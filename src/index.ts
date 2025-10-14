@@ -5,7 +5,12 @@ import 'dotenv/config';
 import Fastify from 'fastify';
 import { env } from './env.js';
 import { authPlugin } from './middleware/auth.js';
-import { backupRoutes } from './routes/backup.js';
+import {
+  versionMiddleware,
+  DEFAULT_VERSION_CONFIG,
+} from './middleware/versioning.js';
+import { compatibilityMiddleware } from './middleware/compatibility.js';
+import { v1Routes } from './routes/v1/index.js';
 
 // Environment variables loaded via T3 Env
 
@@ -26,7 +31,7 @@ await fastify.register(swagger, {
     info: {
       title: 'PostgreSQL Backup API',
       description:
-        'REST API for PostgreSQL database backups with multi-cloud storage support',
+        'REST API for PostgreSQL database backups with multi-cloud storage support - Multi-version API',
       version: '1.0.0',
     },
     servers: [
@@ -57,6 +62,12 @@ await fastify.register(swagger, {
 // Register auth plugin
 await fastify.register(authPlugin);
 
+// Register compatibility middleware (must be before version middleware)
+fastify.addHook('onRequest', compatibilityMiddleware);
+
+// Register version middleware (must be before routes)
+fastify.addHook('onRequest', versionMiddleware);
+
 // Register Swagger UI
 await fastify.register(swaggerUi, {
   routePrefix: '/docs',
@@ -68,8 +79,8 @@ await fastify.register(swaggerUi, {
   transformStaticCSP: header => header,
 });
 
-// Register backup routes (includes authentication)
-await fastify.register(backupRoutes, { prefix: '/api' });
+// Register v1 API routes
+await fastify.register(v1Routes, { prefix: '/v1' });
 
 // Root endpoint - API information
 fastify.get('/', {
@@ -86,6 +97,15 @@ fastify.get('/', {
           docs: { type: 'string' },
           health: { type: 'string' },
           config: { type: 'string' },
+          supportedVersions: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          currentVersion: { type: 'string' },
+          versionedEndpoints: {
+            type: 'object',
+            additionalProperties: { type: 'string' },
+          },
         },
       },
     },
@@ -95,8 +115,18 @@ fastify.get('/', {
       message: 'PostgreSQL Backup API',
       version: '1.0.0',
       docs: '/docs',
-      health: '/api/health',
-      config: '/api/config',
+      health: '/v1/api/health',
+      config: '/v1/api/config',
+      supportedVersions: DEFAULT_VERSION_CONFIG.supportedVersions,
+      currentVersion: DEFAULT_VERSION_CONFIG.currentVersion,
+      versionedEndpoints: {
+        v1: {
+          backup: '/v1/api/backup',
+          backups: '/v1/api/backups',
+          health: '/v1/api/health',
+          config: '/v1/api/config',
+        },
+      },
     };
   },
 });
