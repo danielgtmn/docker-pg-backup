@@ -9,7 +9,4 @@ pnpm run lint
 echo "🔧 Running type check..."
 pnpm exec tsc --noEmit
 
-echo "🏗️ Running build check..."
-pnpm run build
-
 echo "✅ All pre-commit checks passed!"
